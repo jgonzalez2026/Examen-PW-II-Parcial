@@ -3,4 +3,5 @@ obj/
 .vs/
 *.user
 
-**/Config/firebase-credentials.json
+**PetMatchApi/Config/firebase-credentials.json
+Config/firebase-credentials.json

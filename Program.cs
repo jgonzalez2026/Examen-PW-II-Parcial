@@ -54,45 +54,61 @@ if (app.Environment.IsDevelopment())
 app.UseAuthentication();
 app.UseAuthorization();
 
-// =====================================================================
-// A PARTIR DE AQUÍ ES LO QUE USTEDES TIENEN QUE COMPLETAR.
-// Los endpoints ya están creados con la ruta y el DTO correctos,
-// solo les falta la lógica adentro (marcada con TODO).
-// =====================================================================
-
 // POST /api/auth/register
 app.MapPost("/api/auth/register", async (RegistroDto dto, FirestoreService firestore) =>
 {
-    // TODO 1: Validar que el Email no exista ya en la colección "usuarios" de Firestore.
-    //         Si ya existe, devolver Results.Conflict() (409).
+    var usuarios = firestore.Db.Collection("usuarios");
 
-    // TODO 2: Generar el hash del Password (nunca guardarlo en texto plano).
-    //         Pueden usar BCrypt.Net-Next (ya incluido en el .csproj).
+ 
+    var existe = await usuarios.WhereEqualTo("Email", dto.Email).GetSnapshotAsync();
+    if (existe.Count > 0)
+    {
+        return Results.Conflict();
+    }
 
-    // TODO 3: Guardar el usuario en Firestore usando Dictionary<string, object>,
-    //         igual que lo hicimos en clase con DevTrack/NoteBook.
-
-    // TODO 4: Si todo salió bien, devolver Results.Created() con el id del documento.
-
-    return Results.Problem("Endpoint de registro sin implementar", statusCode: 501);
+    
+    string hash = BCrypt.Net.BCrypt.HashPassword(dto.Password);
+    var datos = new Dictionary<string, object>
+    {
+        { "Nombre", dto.Nombre },
+        { "Email", dto.Email },
+        { "Password", hash },
+        { "Telefono", dto.Telefono },
+        { "Ciudad", dto.Ciudad },
+        { "TipoUsuario", dto.TipoUsuario }
+    };
+    var doc = await usuarios.AddAsync(datos);
+  
+    return Results.Created("/api/auth/register", new { id = doc.Id });
 });
 
 // POST /api/auth/login
 app.MapPost("/api/auth/login", async (LoginDto dto, FirestoreService firestore, JwtService jwt) =>
 {
-    // TODO 1: Buscar el usuario en Firestore por Email.
-    //         Si no existe, devolver Results.Unauthorized() (401).
 
-    // TODO 2: Verificar el Password contra el hash guardado (BCrypt.Verify).
-    //         Si no coincide, devolver Results.Unauthorized() (401).
+    var query = await firestore.Db.Collection("usuarios").WhereEqualTo("Email", dto.Email).GetSnapshotAsync();
+    if (query.Count == 0)
+    {
+        return Results.Unauthorized();
+    }
 
-    // TODO 3: Verificar que el TipoUsuario enviado coincida con el guardado.
-    //         Si no coincide, devolver Results.Json(new { mensaje = "..." }, statusCode: 403).
+    var usuario = query.Documents[0];
 
-    // TODO 4: Si todo es correcto, generar el token con jwt.GenerarToken(id, email)
-    //         y devolverlo con Results.Ok(new { token = ... }).
+   
+    if (!BCrypt.Net.BCrypt.Verify(dto.Password, usuario.GetValue<string>("Password")))
+    {
+        return Results.Unauthorized();
+    }
 
-    return Results.Problem("Endpoint de login sin implementar", statusCode: 501);
+    
+    if (dto.TipoUsuario != usuario.GetValue<string>("TipoUsuario"))
+    {
+        return Results.Json(new { mensaje = "El tipo de usuario no coincide" }, statusCode: 403);
+    }
+
+
+    string token = jwt.GenerarToken(usuario.Id, dto.Email);
+    return Results.Ok(new { token = token });
 });
 
 app.Run();
